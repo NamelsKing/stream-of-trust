@@ -73,7 +73,7 @@ Save this as `leave-feedback.sh`, replacing the placeholder with your own **publ
 ```sh
 #!/bin/sh
 set -eu
-exec npx --yes stream-of-trust@0.2.0 send --server 'YOUR_64_CHARACTER_SERVER_PUBLIC_KEY'
+exec npx --yes stream-of-trust@0.2.1 send --server 'YOUR_64_CHARACTER_SERVER_PUBLIC_KEY'
 ```
 
 Run with `sh leave-feedback.sh`. It downloads the pinned client version and opens the prompt. Node.js/npm must already be installed. Anyone with the key can attempt to send; distributing it internally does not enforce employee-only membership.
@@ -82,7 +82,7 @@ Run with `sh leave-feedback.sh`. It downloads the pinned client version and open
 
 Plain text only. **No image uploads, binary attachments or execution of submissions.** Images were deliberately excluded: they can contain identifying metadata and add image-decoder and browser attack surfaces. HTML, scripts and shell commands inside a message appear as literal text. Nothing auto-links, fetches previews, renders Markdown or runs user content.
 
-SQLite stores each accepted message with a receipt timestamp and a local sequence number. It also stores aggregate usage counters. It has no sender-name, email, client-key or IP columns. The browser paginates 50 messages at a time. An authenticated, read-only WebSocket announces arrivals, and the page loads and prepends new messages automatically. Reconnection catches up on missed arrivals without removing older loaded rows; **Sync now** remains available. The WebSocket carries notifications, never submissions. It does not automatically delete feedback.
+SQLite stores each accepted message with a receipt timestamp and a local sequence number. It also stores aggregate usage counters. It has no sender-name, email, client-key or IP columns. The browser paginates 50 messages at a time. An authenticated, read-only WebSocket announces arrivals, and the page loads and prepends new messages automatically. Reconnection catches up on missed arrivals without removing older loaded rows; **Sync now** gives the delivery cloud a little bounce; new arrivals pop into the table with a warm glow. Reduced-motion preferences are respected. **Sync now** remains available. The WebSocket carries notifications, never submissions. It does not automatically delete feedback.
 
 ## Server isolation
 

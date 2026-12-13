@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.1
+
+- A smiling delivery cloud animates on Sync now, and fresh messages pop into the inbox with a warm highlight.
+- Motion respects the browser’s reduced-motion preference and catch-up animations are limited to the newest three arrivals. No new dependencies.
+
 ## 0.2.0
 
 - Named recipient management (`client add server`, list/remove) and an interactive recipient picker; bare CLI opens the picker.
