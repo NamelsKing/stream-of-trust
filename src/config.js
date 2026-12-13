@@ -9,13 +9,14 @@ export const DEFAULTS = Object.freeze({
   maxTextBytes: 16384,
   maxMessages: 10000,
   maxDatabaseMiB: 256,
+  dhtPort: 49737,
   httpPort: 8787
 })
 
 const bounds = {
   windowLimit: [1, 100000], windowMinutes: [1, 1440], dailyLimit: [1, 1000000],
   hourlyAttempts: [1, 1000000], burstLimit: [1, 1000], maxConnections: [1, 128], timeoutMs: [1000, 60000],
-  maxTextBytes: [1, 65536], maxMessages: [1, 1000000], maxDatabaseMiB: [1, 4096], httpPort: [0, 65535]
+  maxTextBytes: [1, 65536], maxMessages: [1, 1000000], maxDatabaseMiB: [1, 4096], dhtPort: [1024, 65535], httpPort: [0, 65535]
 }
 
 export function config(overrides = {}) {

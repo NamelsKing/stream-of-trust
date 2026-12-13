@@ -54,8 +54,15 @@ export class InboxStore {
     } catch (error) { this.db.exec('ROLLBACK'); throw error }
   }
 
-  list({ before = Number.MAX_SAFE_INTEGER, limit = 50 } = {}) {
-    if (!Number.isSafeInteger(before) || before < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error('invalid_pagination')
+  list({ before, after, limit = 50 } = {}) {
+    if (before !== undefined && after !== undefined) throw new Error('invalid_pagination')
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error('invalid_pagination')
+    if (after !== undefined) {
+      if (!Number.isSafeInteger(after) || after < 0) throw new Error('invalid_pagination')
+      return this.db.prepare('SELECT id, received_at AS receivedAt, text FROM messages WHERE id > ? ORDER BY id ASC LIMIT ?').all(after, limit)
+    }
+    before ??= Number.MAX_SAFE_INTEGER
+    if (!Number.isSafeInteger(before) || before < 1) throw new Error('invalid_pagination')
     return this.db.prepare('SELECT id, received_at AS receivedAt, text FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?').all(before, limit)
   }
 

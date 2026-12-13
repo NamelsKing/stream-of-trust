@@ -9,7 +9,7 @@ for (const dir of ['src', 'bin', 'test', '.github/scripts']) {
   }
 }
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
-if (pkg.dependencies.hyperdht !== '6.37.0' || pkg.name !== 'stream-of-trust') throw new Error('Unexpected package manifest.')
+if (pkg.dependencies.hyperdht !== '6.37.0' || pkg.dependencies.ws !== '8.23.2' || Object.keys(pkg.dependencies).length !== 2 || pkg.name !== 'stream-of-trust') throw new Error('Unexpected package manifest.')
 for (const name of readdirSync('.github/workflows')) {
   const workflow = readFileSync(join('.github/workflows', name), 'utf8')
   if (/pull_request|workflow_run|issue_comment|repository_dispatch|\bsecrets\./.test(workflow)) throw new Error('Unexpected CI trigger or static secret.')

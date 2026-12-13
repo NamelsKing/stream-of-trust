@@ -1,15 +1,19 @@
 import { createServer } from 'node:http'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { WebSocketServer, WebSocket } from 'ws'
 
 const html = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stream of Trust · Inbox</title>
-<style>html{color-scheme:light dark;font:16px system-ui}body{max-width:1100px;margin:48px auto;padding:0 24px}header{display:flex;justify-content:space-between;align-items:center;gap:20px}h1{font-size:26px;margin:0}p{color:light-dark(#555,#aaa)}button{font:inherit;cursor:pointer;padding:9px 16px;border:1px solid light-dark(#ccc,#555);border-radius:8px;background:transparent;color:inherit}table{width:100%;border-collapse:collapse;table-layout:fixed;margin:24px 0}th,td{text-align:left;vertical-align:top;padding:16px 10px;border-bottom:1px solid light-dark(#ddd,#333)}th:first-child{width:175px}td:last-child{white-space:pre-wrap;overflow-wrap:anywhere}#status{min-height:24px}@media(max-width:550px){body{margin:24px auto;padding:0 12px}th:first-child{width:105px}td,th{padding:12px 6px}}</style>
-<header><h1>Stream of Trust</h1><button id="refresh" type="button">Refresh</button></header>
-<p>Your local, text-only inbox. Newest messages first. Dates are shown in your browser’s time zone.</p>
-<p id="status" role="status">Loading messages…</p>
-<table><thead><tr><th scope="col">Received</th><th scope="col">Message</th></tr></thead><tbody id="messages"></tbody></table>
+<style>
+:root{color-scheme:light;font:16px system-ui;color:#242737;background:#f7f7fc}*{box-sizing:border-box}body{max-width:1120px;margin:64px auto;padding:0 28px}body:before{content:'';position:fixed;inset:0 0 auto;height:5px;background:linear-gradient(90deg,#ff9daa,#ffc77d,#ede58f,#9fdcb7,#a7c7fb,#c6acf0)}header{display:flex;justify-content:space-between;align-items:center;gap:20px}.eyebrow{font-size:12px;letter-spacing:.13em;text-transform:uppercase;font-weight:650;color:#74758a;margin:0 0 12px}h1{font-size:34px;letter-spacing:-.04em;margin:0}.subtitle{color:#707287;line-height:1.6;margin:14px 0 30px}.badge{display:inline-flex;align-items:center;gap:8px;font-size:13px;border:1px solid #e1e3ee;border-radius:20px;padding:8px 12px;background:white;white-space:nowrap}.dot{width:7px;height:7px;border-radius:50%;background:#a2a4b4}.live .dot{background:#42a780}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:0 0 12px}#status{font-size:14px;color:#707287;margin:0}button{font:inherit;font-size:14px;cursor:pointer;padding:9px 16px;border:1px solid #dfe1ed;border-radius:9px;background:#fff;color:inherit}button:hover{background:#eeeff9}button:disabled{opacity:.5;cursor:wait}.table-wrap{border:1px solid #e4e5ef;border-radius:14px;background:white;overflow:hidden;box-shadow:0 6px 25px #31336104}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{text-align:left;vertical-align:top;padding:22px 24px;border-bottom:1px solid #eeeff5}th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#7a7c90;background:#fcfcfe}th:first-child{width:220px}td:first-child{font-size:13px;color:#77798d;line-height:1.7}td:last-child{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;font-size:15px}tr:last-child td{border-bottom:0}#empty{text-align:center;padding:58px 24px;color:#818396}#older{margin:18px 0}footer{margin:26px 0;color:#9697a7;font-size:12px;line-height:1.7}@media(max-width:600px){body{margin:32px auto;padding:0 14px}h1{font-size:27px}th:first-child{width:115px}td,th{padding:16px 12px}header{align-items:flex-start}.badge{font-size:12px;padding:7px 9px}}
+</style>
+<header><div><p class="eyebrow">🌈 A little room for honest feedback</p><h1>Stream of Trust</h1></div><span class="badge" id="connection"><span class="dot" aria-hidden="true"></span><span id="connection-label">Connecting…</span></span></header>
+<p class="subtitle">Your private, local inbox. Newest messages first. New feedback appears here automatically.</p>
+<div class="toolbar"><p id="status" role="status">Loading messages…</p><button id="refresh" type="button">Sync now</button></div>
+<div class="table-wrap"><table><thead><tr><th scope="col">Received</th><th scope="col">Message</th></tr></thead><tbody id="messages"></tbody></table><div id="empty" hidden>No feedback yet. A little space for something worth saying.</div></div>
 <button id="older" type="button" hidden>Load older messages</button>
+<footer>Only on this computer · Plain text, safely displayed · Dates use your browser’s time zone<br>Keep your private inbox URL to yourself. Share only the server public key.</footer>
 <script src="/app.js" defer></script></html>`
 
 const js = `'use strict';
@@ -20,76 +24,162 @@ const tbody = document.getElementById('messages');
 const status = document.getElementById('status');
 const older = document.getElementById('older');
 const refresh = document.getElementById('refresh');
-let before = null;
-async function load(reset) {
- refresh.disabled = older.disabled = true;
- try {
-  const response = await fetch('/api/messages' + (!reset && before ? '?before=' + before : ''), { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', credentials: 'omit' });
-  if (!response.ok) throw new Error();
-  const messages = await response.json();
-  if (reset) tbody.replaceChildren();
-  for (const message of messages) {
-   const row = document.createElement('tr');
-   const date = document.createElement('td');
-   const text = document.createElement('td');
-   date.textContent = new Date(message.receivedAt).toLocaleString();
-   text.textContent = message.text;
-   row.append(date, text); tbody.append(row);
-  }
-  if (messages.length) before = messages[messages.length - 1].id;
-  else if (reset) before = null;
-  older.hidden = messages.length !== 50;
-  status.textContent = tbody.children.length ? tbody.children.length + ' messages shown.' : 'No messages yet.';
- } catch { status.textContent = 'Could not load inbox. Reopen the private URL printed by the server, or check that it is still running.'; }
- finally { refresh.disabled = older.disabled = false; }
+const connection = document.getElementById('connection');
+const connectionLabel = document.getElementById('connection-label');
+const empty = document.getElementById('empty');
+const rendered = new Set();
+let before = null, newest = 0, busy = false, pending = false, initialized = false, hasOlder = false;
+let socket, retry, fetchRetry, delay = 500, stopped = false;
+function row(message, prepend) {
+ if (rendered.has(message.id)) return;
+ const tr = document.createElement('tr');
+ const date = document.createElement('td');
+ const text = document.createElement('td');
+ date.textContent = new Date(message.receivedAt).toLocaleString();
+ text.textContent = message.text;
+ tr.append(date, text);
+ if (prepend) tbody.prepend(tr); else tbody.append(tr);
+ rendered.add(message.id);
+ newest = Math.max(newest, message.id);
 }
-refresh.addEventListener('click', () => load(true));
-older.addEventListener('click', () => load(false));
-load(true);`
+async function load(mode) {
+ if (busy) { if (mode === 'live') pending = true; return; }
+ if (mode === 'live' && !initialized) { pending = true; return; }
+ busy = true; refresh.disabled = older.disabled = true;
+ try {
+  let more;
+  do {
+   const query = mode === 'live' ? '?after=' + newest : mode === 'older' && before ? '?before=' + before : '';
+   const response = await fetch('/api/messages' + query, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', credentials: 'omit' });
+   if (!response.ok) throw new Error();
+   const messages = await response.json();
+   if (mode === 'initial') { tbody.replaceChildren(); rendered.clear(); newest = 0; before = null; }
+   for (const message of messages) row(message, mode === 'live');
+   more = messages.length === 50;
+   if (mode !== 'live') { before = messages.length ? messages[messages.length - 1].id : before; hasOlder = more; }
+  } while (mode === 'live' && more);
+  initialized = true;
+  older.hidden = !hasOlder;
+  empty.hidden = rendered.size !== 0;
+  status.textContent = rendered.size ? rendered.size + ' messages shown · newest first' : 'Your inbox is ready.';
+ } catch { status.textContent = 'Could not load inbox. Reopen the private URL printed by the server, or check that it is still running.'; if (!stopped) fetchRetry = setTimeout(() => load(initialized ? 'live' : 'initial'), 3000); }
+ finally { busy = false; refresh.disabled = older.disabled = false; if (pending && initialized) { pending = false; void load('live'); } }
+}
+function connect() {
+ if (stopped || !token) return;
+ clearTimeout(retry);
+ const current = new WebSocket('ws://' + location.host + '/events', ['sot.v1', 'sot-auth.' + token]);
+ socket = current;
+ current.addEventListener('open', () => { if (socket !== current) return; delay = 500; connection.classList.add('live'); connectionLabel.textContent = 'Live updates'; });
+ current.addEventListener('message', event => { if (socket === current && (event.data === '{"type":"inbox_changed"}' || event.data === '{"type":"ready"}')) void load('live'); });
+ current.addEventListener('close', () => {
+  if (socket !== current) return;
+  connection.classList.remove('live'); connectionLabel.textContent = stopped ? 'Paused' : 'Reconnecting…';
+  if (!stopped) { retry = setTimeout(connect, delay); delay = Math.min(delay * 2, 30000); }
+ });
+ current.addEventListener('error', () => current.close());
+}
+refresh.addEventListener('click', () => load(initialized ? 'live' : 'initial'));
+older.addEventListener('click', () => load('older'));
+window.addEventListener('pagehide', () => { stopped = true; clearTimeout(retry); clearTimeout(fetchRetry); const previous = socket; socket = null; previous?.close(); });
+window.addEventListener('pageshow', event => { if (event.persisted) { stopped = false; void load(initialized ? 'live' : 'initial'); connect(); } });
+void load('initial'); connect();`
 
-export async function startHttp(store, { port = 8787, token = randomBytes(32).toString('hex') } = {}) {
+export async function startHttp(store, { port = 8787, host = '127.0.0.1', token = randomBytes(32).toString('hex') } = {}) {
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error('Invalid inbox token.')
-  let requests = 0
-  let windowStart = Date.now()
+  if (!['127.0.0.1', '0.0.0.0'].includes(host)) throw new Error('Invalid inbox bind address.')
+  let requests = 0, windowStart = Date.now(), closing = false, closePromise
+  const ws = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 128, maxFragments: 8, maxBufferedChunks: 16, handleProtocols: () => 'sot.v1' })
+  const expectedHost = () => `127.0.0.1:${server.address().port}`
+  function withinBudget() {
+    if (Date.now() - windowStart >= 60000) { requests = 0; windowStart = Date.now() }
+    return ++requests <= 600
+  }
+  function sameSite(request) {
+    return request.headers.host === expectedHost() && (!request.headers.origin || request.headers.origin === `http://${expectedHost()}`) && (!request.headers['sec-fetch-site'] || ['same-origin', 'none'].includes(request.headers['sec-fetch-site']))
+  }
+  function authenticated(value, expected) {
+    const provided = typeof value === 'string' ? Buffer.from(value) : Buffer.alloc(0)
+    const wanted = Buffer.from(expected)
+    return provided.length === wanted.length && timingSafeEqual(provided, wanted)
+  }
   const server = createServer({ maxHeaderSize: 8192, requestTimeout: 5000, headersTimeout: 5000, keepAliveTimeout: 1000 }, (request, response) => {
     const headers = {
-      'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' ws://${expectedHost()}; img-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
       'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin',
       'Cross-Origin-Opener-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
       'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
     }
     function send(code, body, type = 'text/plain; charset=utf-8') { response.writeHead(code, { ...headers, 'Content-Type': type }); response.end(body) }
-    if (Date.now() - windowStart >= 60000) { requests = 0; windowStart = Date.now() }
-    if (++requests > 600) return send(429, 'Too many requests.')
-    const expectedHost = `127.0.0.1:${server.address().port}`
-    if (request.headers.host !== expectedHost || (request.headers.origin && request.headers.origin !== `http://${expectedHost}`) || (request.headers['sec-fetch-site'] && !['same-origin', 'none'].includes(request.headers['sec-fetch-site']))) return send(403, 'Forbidden.')
+    if (!withinBudget()) return send(429, 'Too many requests.')
+    if (!sameSite(request)) return send(403, 'Forbidden.')
     if (request.method !== 'GET' || request.headers['transfer-encoding'] || (request.headers['content-length'] && request.headers['content-length'] !== '0')) return send(405, 'Method not allowed.')
     let url
-    try { url = new URL(request.url, `http://${expectedHost}`) } catch { return send(400, 'Bad request.') }
+    try { url = new URL(request.url, `http://${expectedHost()}`) } catch { return send(400, 'Bad request.') }
     if (url.pathname === '/' && !url.search) return send(200, html, 'text/html; charset=utf-8')
     if (url.pathname === '/app.js' && !url.search) return send(200, js, 'text/javascript; charset=utf-8')
     if (url.pathname !== '/api/messages') return send(404, 'Not found.')
-    const auth = request.headers.authorization
-    const provided = typeof auth === 'string' ? Buffer.from(auth) : Buffer.alloc(0)
-    const wanted = Buffer.from(`Bearer ${token}`)
-    if (provided.length !== wanted.length || !timingSafeEqual(provided, wanted)) return send(401, 'Unauthorized.')
-    if ([...url.searchParams.keys()].some(key => key !== 'before') || url.searchParams.getAll('before').length > 1) return send(400, 'Bad request.')
-    const cursor = url.searchParams.get('before')
-    if (cursor !== null && !/^[1-9][0-9]{0,15}$/.test(cursor)) return send(400, 'Bad request.')
-    try { return send(200, JSON.stringify(store.list(cursor ? { before: Number(cursor) } : {})), 'application/json; charset=utf-8') }
+    if (!authenticated(request.headers.authorization, `Bearer ${token}`)) return send(401, 'Unauthorized.')
+    const keys = [...url.searchParams.keys()]
+    if (keys.length > 1 || keys.some(key => !['before', 'after'].includes(key))) return send(400, 'Bad request.')
+    const field = keys[0], cursor = field ? url.searchParams.get(field) : null
+    if (cursor !== null && !/^(0|[1-9][0-9]{0,15})$/.test(cursor)) return send(400, 'Bad request.')
+    try { return send(200, JSON.stringify(store.list(field ? { [field]: Number(cursor) } : {})), 'application/json; charset=utf-8') }
     catch { return send(400, 'Bad request.') }
   })
+  server.on('upgrade', (request, socket, head) => {
+    socket.on('error', () => {})
+    function deny(code) { socket.end(`HTTP/1.1 ${code}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); socket.setTimeout(1000, () => socket.destroy()) }
+    if (closing || !withinBudget() || ws.clients.size >= 8) return deny('429 Too Many Requests')
+    if (!sameSite(request) || request.headers.origin !== `http://${expectedHost()}`) return deny('403 Forbidden')
+    if (request.method !== 'GET' || request.url !== '/events' || request.headers['transfer-encoding'] || (request.headers['content-length'] && request.headers['content-length'] !== '0')) return deny('400 Bad Request')
+    const protocols = request.headers['sec-websocket-protocol']?.split(',').map(value => value.trim()) ?? []
+    if (protocols.length !== 2 || protocols[0] !== 'sot.v1' || !authenticated(protocols[1], `sot-auth.${token}`)) return deny('401 Unauthorized')
+    ws.handleUpgrade(request, socket, head, client => {
+      client.alive = true
+      client.on('error', () => {})
+      client.on('pong', () => { client.alive = true })
+      client.on('message', () => client.close(1008, 'Read-only inbox.'))
+      client.send('{"type":"ready"}')
+    })
+  })
+  const heartbeat = setInterval(() => {
+    for (const client of ws.clients) {
+      if (!client.alive || client.bufferedAmount > 65536) { client.terminate(); continue }
+      client.alive = false
+      client.ping()
+    }
+  }, 30000)
+  heartbeat.unref()
   server.maxConnections = 32
   server.maxRequestsPerSocket = 100
   server.on('clientError', (_error, socket) => socket.destroy())
-  await new Promise((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve() })
-  })
+  try {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(port, host, () => { server.off('error', reject); resolve() })
+    })
+  } catch (error) { clearInterval(heartbeat); ws.close(); throw error }
   return {
     server,
     url: `http://127.0.0.1:${server.address().port}/#token=${token}`,
-    close: () => new Promise((resolve, reject) => { server.close(error => error ? reject(error) : resolve()); server.closeAllConnections() })
+    notify() {
+      for (const client of ws.clients) {
+        if (client.bufferedAmount > 65536) { client.terminate(); continue }
+        if (client.readyState === WebSocket.OPEN) client.send('{"type":"inbox_changed"}', error => { if (error) client.terminate() })
+      }
+    },
+    close() {
+      if (closePromise) return closePromise
+      closing = true
+      clearInterval(heartbeat)
+      for (const client of ws.clients) client.terminate()
+      closePromise = Promise.all([
+        new Promise(resolve => ws.close(resolve)),
+        new Promise((resolve, reject) => { server.close(error => error ? reject(error) : resolve()); server.closeAllConnections() })
+      ])
+      return closePromise
+    }
   }
 }

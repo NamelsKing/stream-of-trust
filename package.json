@@ -1,6 +1,6 @@
 {
   "name": "stream-of-trust",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "A private, text-only feedback inbox over encrypted HyperDHT connections.",
   "type": "module",
   "license": "MIT",
@@ -35,17 +35,23 @@
     "README.md",
     "LICENSE",
     "SECURITY.md",
-    "npm-shrinkwrap.json"
+    "npm-shrinkwrap.json",
+    "Dockerfile",
+    "bin/sandbox-entry.js",
+    "src/recipients.js",
+    "src/sandbox.js"
   ],
   "scripts": {
     "check": "node .github/scripts/check.mjs",
     "check:pack": "node .github/scripts/check-pack.mjs",
-    "test": "node --test test/unit.test.js test/http.test.js test/cli.test.js",
+    "test": "node --test test/unit.test.js test/http.test.js test/cli.test.js test/recipients.test.js test/browser.test.js",
     "test:network": "node --test test/network.test.js",
-    "prepublishOnly": "npm run check && npm test && npm run test:network && npm run check:pack"
+    "prepublishOnly": "npm run check && npm test && npm run test:network && npm run test:sandbox && npm run check:pack",
+    "test:sandbox": "node --test test/sandbox.test.js"
   },
   "dependencies": {
-    "hyperdht": "6.37.0"
+    "hyperdht": "6.37.0",
+    "ws": "8.23.2"
   },
   "publishConfig": {
     "access": "public",

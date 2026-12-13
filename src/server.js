@@ -5,7 +5,7 @@ import { stateDirectory, identity, databasePath, lockDirectory } from './state.j
 import { frame, readFrame, submission } from './protocol.js'
 import { startHttp } from './http.js'
 
-export async function startServer({ dataDir, settings = {}, dhtOptions = {}, now, signal, onStatus = () => {} } = {}) {
+export async function startServer({ dataDir, settings = {}, dhtOptions = {}, now, signal, httpHost = '127.0.0.1', onStatus = () => {} } = {}) {
   signal?.throwIfAborted()
   const options = config(settings)
   const dir = stateDirectory(dataDir)
@@ -89,7 +89,7 @@ export async function startServer({ dataDir, settings = {}, dhtOptions = {}, now
         const text = submission(request, options.maxTextBytes)
         result = store.accept(text)
         if (result.ok) result = { ok: true, receivedAt: result.receivedAt }
-        if (result.ok) onStatus('message_received')
+        if (result.ok) { http?.notify(); onStatus('message_received') }
       } catch (error) {
         const safe = ['invalid_message', 'frame_too_large', 'extra_data', 'incomplete_frame', 'timeout', 'connection_failed']
         if (!safe.includes(error.message)) { failedStorage = true; onStatus('storage_error') }
@@ -101,7 +101,7 @@ export async function startServer({ dataDir, settings = {}, dhtOptions = {}, now
     }
     await listener.listen(keys)
     signal?.throwIfAborted()
-    http = await startHttp(store, { port: options.httpPort })
+    http = await startHttp(store, { port: options.httpPort, host: httpHost })
     if (closing || signal?.aborted) {
       await http.close()
       signal?.throwIfAborted()

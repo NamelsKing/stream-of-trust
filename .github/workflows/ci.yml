@@ -11,7 +11,7 @@ jobs:
   test:
     if: github.repository == 'NamelsKing/stream-of-trust' && github.actor == 'NamelsKing' && github.triggering_actor == 'NamelsKing' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -26,5 +26,6 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run test:network
+      - run: npm run test:sandbox
       - run: npm run check:pack
       - run: npm audit --omit=dev --audit-level=low
