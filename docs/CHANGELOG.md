@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.2
+
+- Dark theme by default, with a light/dark switch that remembers the browser preference. The cloud and arrival highlight adapt to both palettes.
+- Show the newest 20 messages initially; Load more history fetches 20 older messages. Live updates keep the default view bounded and preserve explicitly loaded history.
+
 ## 0.2.1
 
 - A smiling delivery cloud animates on Sync now, and fresh messages pop into the inbox with a warm highlight.

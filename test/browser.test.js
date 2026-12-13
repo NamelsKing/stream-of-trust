@@ -2,9 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { INBOX_PAGE_SIZE } from '../src/http.js'
 
 const source = readFileSync(new URL('../src/http.js', import.meta.url), 'utf8')
-const holder = {}
+const holder = { INBOX_PAGE_SIZE }
 vm.runInNewContext(source.slice(source.indexOf('const js = '), source.indexOf('\n\nexport async function startHttp')).replace('const js = ', 'globalThis.script = '), holder)
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)) }
 function browser(responses) {
@@ -12,8 +13,10 @@ function browser(responses) {
   let sequence = 0
   class Element {
     constructor() { this.children = []; this.listeners = {}; this.textContent = ''; this.classList = { add() {}, remove() {} } }
-    append(...children) { this.children.push(...children) }
-    prepend(child) { this.children.unshift(child) }
+    append(...children) { children.forEach(child => { child.parent = this }); this.children.push(...children) }
+    prepend(child) { child.parent = this; this.children.unshift(child) }
+    remove() { const children = this.parent.children; children.splice(children.indexOf(this), 1) }
+    setAttribute(name, value) { this[name] = value }
     replaceChildren() { this.children = [] }
     addEventListener(name, fn) { this.listeners[name] = fn }
   }
@@ -27,7 +30,7 @@ function browser(responses) {
     URLSearchParams, Set, Math, Date, JSON,
     location: { hash: '#token=' + 'a'.repeat(64), host: '127.0.0.1:8787' },
     history: { replaceState() {} }, sessionStorage: { setItem() {}, getItem: () => 'a'.repeat(64) },
-    document: { getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id) }, createElement: () => new Element() },
+    document: { documentElement: { dataset: { theme: 'dark' } }, getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id) }, createElement: () => new Element() },
     window: { addEventListener(name, fn) { events[name] = fn } }, WebSocket: Socket,
     setTimeout(fn, delay) { const id = ++sequence; timers.set(id, { fn, delay }); return id }, clearTimeout(id) { timers.delete(id) },
     fetch: async url => { requests.push(url); const next = responses.shift(); if (next instanceof Error) throw next; return { ok: true, json: async () => next ?? [] } }
@@ -63,4 +66,32 @@ test('live updates preserve older rows, deduplicate notifications and render mes
   b.sockets[0].emit('message', { data: '{"type":"inbox_changed"}' }); await tick()
   assert.equal(b.elements.get('messages').children.length, 4)
   assert.equal(b.requests.at(-1), '/api/messages?after=5')
+})
+
+
+test('default inbox stays at 20 newest rows and loading history resumes from the visible cursor', async () => {
+  const message = id => ({ id, receivedAt: 1000 + id, text: 'Message ' + id })
+  const b = browser([
+    Array.from({ length: 20 }, (_, i) => message(40 - i)),
+    [message(41), message(42), message(43)],
+    Array.from({ length: 20 }, (_, i) => message(23 - i)),
+    [message(44)]
+  ])
+  await tick()
+  assert.equal(b.elements.get('messages').children.length, 20)
+  b.sockets[0].emit('message', { data: '{"type":"inbox_changed"}' }); await tick()
+  let rows = b.elements.get('messages').children
+  assert.equal(rows.length, 20)
+  assert.equal(rows[0].children[1].textContent, 'Message 43')
+  assert.equal(rows.at(-1).children[1].textContent, 'Message 24')
+  b.elements.get('older').listeners.click(); await tick()
+  assert.equal(b.requests.at(-1), '/api/messages?before=24')
+  rows = b.elements.get('messages').children
+  assert.equal(rows.length, 40)
+  assert.equal(rows.at(-1).children[1].textContent, 'Message 4')
+  b.sockets[0].emit('message', { data: '{"type":"inbox_changed"}' }); await tick()
+  rows = b.elements.get('messages').children
+  assert.equal(rows.length, 41)
+  assert.equal(rows[0].children[1].textContent, 'Message 44')
+  assert.equal(rows.at(-1).children[1].textContent, 'Message 4')
 })

@@ -93,12 +93,12 @@ test('live catch-up pages cover every missed message in sequence and reject ambi
     for (;;) {
       const page = await (await fetch(base + '/api/messages?after=' + cursor, { headers })).json()
       all.push(...page.map(item => item.id))
-      if (page.length < 50) break
+      if (page.length < 20) break
       cursor = page.at(-1).id
     }
     assert.deepEqual(all, Array.from({ length: 135 }, (_, i) => i + 1))
     const latest = await (await fetch(base + '/api/messages', { headers })).json()
-    assert.equal(latest[0].id, 135); assert.equal(latest.at(-1).id, 86)
+    assert.equal(latest[0].id, 135); assert.equal(latest.length, 20); assert.equal(latest.at(-1).id, 116)
     for (const query of ['?before=0', '?after=1&after=2', '?before=10&after=1', '?after=-1', '?after=9007199254740992']) assert.equal((await fetch(base + '/api/messages' + query, { headers })).status, 400)
   } finally { await inbox.close(); store.close() }
 })
