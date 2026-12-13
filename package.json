@@ -1,6 +1,6 @@
 {
   "name": "stream-of-trust",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "A private, text-only feedback inbox over encrypted HyperDHT connections.",
   "type": "module",
   "license": "MIT",

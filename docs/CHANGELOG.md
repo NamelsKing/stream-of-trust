@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.3
+
+- Keep the README to quick-start essentials and link the detailed guides under docs/.
+- Update the rainbow banner to show laptop-to-laptop feedback. No runtime or dependency changes.
+
 ## 0.2.2
 
 - Dark theme by default, with a light/dark switch that remembers the browser preference. The cloud and arrival highlight adapt to both palettes.
