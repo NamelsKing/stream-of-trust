@@ -47,7 +47,7 @@ Save this as `leave-feedback.sh`, replacing the placeholder with your own **publ
 ```sh
 #!/bin/sh
 set -eu
-exec npx --yes stream-of-trust@0.1.0 send --server 'YOUR_64_CHARACTER_SERVER_PUBLIC_KEY'
+exec npx --yes stream-of-trust@0.1.1 send --server 'YOUR_64_CHARACTER_SERVER_PUBLIC_KEY'
 ```
 
 Run with `sh leave-feedback.sh`. It downloads the pinned client version and opens the prompt. Node.js/npm must already be installed. Anyone with the key can attempt to send; distributing it internally does not enforce employee-only membership.
