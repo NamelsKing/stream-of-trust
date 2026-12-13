@@ -1,0 +1,208 @@
+#!/usr/bin/env node
+import { parseArgs } from 'node:util'
+import { randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { createInterface } from 'node:readline'
+import { startServer } from '../src/server.js'
+import { sendMessage } from '../src/client.js'
+import { DEFAULTS, config } from '../src/config.js'
+import { identity, stateDirectory } from '../src/state.js'
+import { publicKey, validateText } from '../src/protocol.js'
+
+const help = `Stream of Trust — text-only feedback over encrypted HyperDHT
+
+Usage:
+  stream-of-trust server [options]
+  stream-of-trust public-key [--data-dir PATH]
+  stream-of-trust send --server PUBLIC_KEY [--stdin]
+
+send opens a multiline prompt on a terminal. Finish with Ctrl+D; Ctrl+C cancels.
+--stdin reads one UTF-8 message from standard input. No attachments or files are accepted.
+The server key is always supplied by you; no recipient is baked into this package.
+
+Server options (all optional):
+  --data-dir PATH          Private local state (default: ~/.local/share/stream-of-trust)
+  --config PATH            JSON file containing the numeric settings below
+  --http-port NUMBER       Local inbox port (default: 8787; 0 chooses a free port)
+  --window-limit NUMBER    Accepted submissions per window (default: 5)
+  --window-minutes NUMBER  Rolling window minutes (default: 30)
+  --daily-limit NUMBER     Accepted submissions per UTC calendar day (default: 100)
+  --hourly-attempts NUMBER  Admission attempts per rolling hour (default: 10000)
+  --burst-limit NUMBER     Pre-storage admission checks per second (default: 20)
+  --max-connections NUMBER Concurrent/handshaking connections (default: 16)
+  --timeout-ms NUMBER      Connection lifetime in milliseconds (default: 10000)
+  --max-text-bytes NUMBER  UTF-8 message size (default: 16384)
+  --max-messages NUMBER    Stored message cap; reject when full (default: 10000)
+  --max-database-mib NUM   SQLite file size cap (default: 256)
+
+Privacy: no account, name, email or company login. Sender IPs are visible to
+the server/network; use a trusted VPN to hide your real IP. Message wording
+and timing can identify you. This is not a guarantee of absolute anonymity.
+`
+
+const mappings = Object.fromEntries(Object.keys(DEFAULTS).map(key => [key.replace(/[A-Z]/g, c => '-' + c.toLowerCase()), key]))
+const options = Object.fromEntries(['server', 'data-dir', 'config', ...Object.keys(mappings)].map(key => [key, { type: 'string' }]))
+options.help = { type: 'boolean', short: 'h' }
+options.stdin = { type: 'boolean' }
+options.version = { type: 'boolean' }
+
+function parse() {
+  const { values, positionals } = parseArgs({ options, allowPositionals: true, strict: true })
+  if (values.version) return { version: true }
+  if (values.help || positionals.length === 0) return { help: true }
+  if (positionals.length !== 1 || !['server', 'send', 'public-key'].includes(positionals[0])) throw new Error('Choose server, send or public-key. Use --help for usage.')
+  const command = positionals[0]
+  const allowed = command === 'send' ? ['server', 'stdin'] : command === 'public-key' ? ['data-dir'] : ['data-dir', 'config', ...Object.keys(mappings)]
+  if (Object.keys(values).some(key => !allowed.includes(key))) throw new Error('An option does not apply to this command.')
+  return { command, values }
+}
+
+async function stdinText() {
+  const chunks = []
+  let bytes = 0
+  for await (const chunk of process.stdin) {
+    bytes += chunk.length
+    if (bytes > 65536) throw new Error('Message exceeds 65536 UTF-8 bytes.')
+    chunks.push(chunk)
+  }
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)) }
+  catch { throw new Error('Standard input must contain valid UTF-8 text.') }
+}
+
+async function terminalText() {
+  console.log('Write or paste your feedback. Finish on an empty line with Ctrl+D. Ctrl+C cancels.')
+  const lines = []
+  let bytes = 0
+  let cancelled = false
+  let tooLarge = false
+  let unsafePaste = false
+  let inPaste = false
+  let escape = ''
+  let rl
+  // Inspect raw bracketed paste before readline can interpret control bytes as shortcuts.
+  // Partial markers are retained across chunks. Pasted controls fail closed.
+  const inspectPaste = chunk => {
+    for (const byte of Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)) {
+      const char = String.fromCharCode(byte)
+      if (escape || byte === 27) {
+        escape += char
+        if ('\u001b[200~'.startsWith(escape) || '\u001b[201~'.startsWith(escape)) {
+          if (escape === '\u001b[200~') { inPaste = true; escape = '' }
+          else if (escape === '\u001b[201~') { inPaste = false; escape = '' }
+          continue
+        }
+        if (inPaste) unsafePaste = true
+        escape = ''
+      }
+      if (inPaste && ((byte < 32 && ![9, 10, 13].includes(byte)) || byte === 127)) unsafePaste = true
+    }
+    if (unsafePaste) rl?.close()
+  }
+  process.stdin.prependListener('data', inspectPaste)
+  rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true })
+  rl.on('SIGINT', () => { cancelled = true; rl.close() })
+  rl.on('line', line => {
+    bytes += Buffer.byteLength(line) + 1
+    if (bytes > 65536) { tooLarge = true; rl.close() }
+    else lines.push(line)
+  })
+  await new Promise(resolve => rl.once('close', resolve))
+  process.stdin.off('data', inspectPaste)
+  if (unsafePaste) throw new Error('Pasted text contained control characters. Nothing was sent.')
+  if (cancelled) throw new Error('Cancelled. Nothing was sent.')
+  if (tooLarge) throw new Error('Message exceeds 65536 UTF-8 bytes. Nothing was sent.')
+  return lines.join('\n')
+}
+
+async function main() {
+  const parsed = parse()
+  if (parsed.help) { console.log(help); return }
+  if (parsed.version) { console.log(JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version); return }
+  const { command, values } = parsed
+  if (command === 'public-key') { console.log(identity(stateDirectory(values['data-dir'])).publicKey.toString('hex')); return }
+  if (command === 'send') {
+    publicKey(values.server)
+    console.log(`Recipient public key: ${values.server.toLowerCase()}`)
+    console.log('No account identity is sent. Your IP and message content can still identify you; use a trusted VPN if needed.')
+    if (!values.stdin && !process.stdin.isTTY) throw new Error('Use --stdin to send piped text, or run without it in an interactive terminal.')
+    const text = values.stdin ? await stdinText() : await terminalText()
+    validateText(text, 65536)
+    if (!values.stdin) {
+      console.log('\nReview your message before sending:\n' + text + '\n')
+      const challenge = 'SEND ' + randomBytes(4).toString('hex')
+      const confirm = createInterface({ input: process.stdin, output: process.stdout, terminal: true })
+      const approved = await new Promise(resolve => {
+        confirm.once('SIGINT', () => { confirm.close(); resolve(false) })
+        confirm.once('close', () => resolve(false))
+        confirm.question(`Type ${challenge} to send (anything else cancels): `, answer => { resolve(answer === challenge); confirm.close() })
+      })
+      if (!approved) throw new Error('Cancelled. Nothing was sent.')
+    }
+    console.log('Sending one message…')
+    const result = await sendMessage(values.server, text)
+    if (result.ok) console.log(`Accepted at ${new Date(result.receivedAt).toISOString()}.`)
+    else {
+      const explanations = {
+        window_limit: 'Inbox rate limit reached. Try again after the configured window.',
+        daily_limit: 'Inbox daily limit reached. Try another UTC day.',
+        inbox_full: 'Inbox storage is full. Contact the operator through another channel.',
+        invalid_message: 'Rejected: only plain text within the server size limit is accepted.',
+        storage_unavailable: 'Inbox storage is unavailable. The message was not acknowledged.'
+      }
+      throw new Error(explanations[result.code])
+    }
+    return
+  }
+  let settings = {}
+  if (values.config) {
+    const buffer = await readFile(values.config)
+    if (buffer.length > 16384) throw new Error('Configuration file is too large.')
+    settings = JSON.parse(buffer.toString('utf8'))
+    config(settings)
+  }
+  for (const [flag, key] of Object.entries(mappings)) {
+    if (values[flag] !== undefined) {
+      if (!/^(0|[1-9][0-9]*)$/.test(values[flag])) throw new Error(`--${flag} requires an integer.`)
+      settings[key] = Number(values[flag])
+    }
+  }
+  config(settings)
+  const controller = new AbortController()
+  let stopping = false
+  let deadline
+  const stop = () => {
+    if (stopping) return
+    stopping = true
+    deadline = setTimeout(() => process.exit(1), 5000)
+    controller.abort()
+  }
+  process.on('SIGINT', stop)
+  process.on('SIGTERM', stop)
+  let server
+  try { server = await startServer({ signal: controller.signal, dataDir: values['data-dir'], settings, onStatus: status => {
+    if (status === 'message_received') console.log('Feedback received.')
+    else if (status === 'storage_error') console.error('Storage unavailable; new submissions are blocked. Check local disk space.')
+    else console.error('Network error. No sender details were logged.')
+  } }) } catch (error) {
+    process.off('SIGINT', stop)
+    process.off('SIGTERM', stop)
+    clearTimeout(deadline)
+    if (controller.signal.aborted) return
+    throw error
+  }
+  if (controller.signal.aborted) { await server.close(); clearTimeout(deadline); return }
+  console.log(`Server public key: ${server.publicKey}`)
+  console.log(`Private local inbox: ${server.inboxUrl}`)
+  console.log('Keep the inbox URL private. Share only the server public key.')
+  controller.signal.addEventListener('abort', () => {
+    void server.close().then(() => { clearTimeout(deadline) }, () => { process.exitCode = 1 })
+  }, { once: true })
+}
+
+main().catch(error => {
+  // Never print received content, transport objects, remote addresses, private keys or stacks.
+  const known = typeof error.message === 'string' && !/[\r\n\u001b]/u.test(error.message) && error.message.length < 300
+  const transportCodes = ['invalid_message', 'connection_failed', 'incomplete_frame', 'timeout']
+  console.error(known && !transportCodes.includes(error.message) ? error.message : 'Operation failed. Delivery may be uncertain; do not retry automatically.')
+  process.exitCode = 1
+})

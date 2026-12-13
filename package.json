@@ -1,0 +1,25 @@
+{
+  "name": "stream-of-trust",
+  "version": "0.1.0",
+  "description": "A private, text-only feedback inbox over encrypted HyperDHT connections.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Dmytro Medvinskyi",
+  "repository": { "type": "git", "url": "git+https://github.com/NamelsKing/stream-of-trust.git" },
+  "homepage": "https://github.com/NamelsKing/stream-of-trust#readme",
+  "bugs": { "url": "https://github.com/NamelsKing/stream-of-trust/issues" },
+  "engines": { "node": ">=24.11.0" },
+  "bin": { "stream-of-trust": "bin/stream-of-trust.js" },
+  "exports": { ".": "./src/index.js" },
+  "files": ["bin/stream-of-trust.js", "src/client.js", "src/config.js", "src/http.js", "src/index.js", "src/protocol.js", "src/server.js", "src/state.js", "src/store.js", "README.md", "LICENSE", "SECURITY.md", "npm-shrinkwrap.json"],
+  "scripts": {
+    "check": "node .github/scripts/check.mjs",
+    "check:pack": "node .github/scripts/check-pack.mjs",
+    "test": "node --test test/unit.test.js test/http.test.js test/cli.test.js",
+    "test:network": "node --test test/network.test.js",
+    "prepublishOnly": "npm run check && npm test && npm run test:network && npm run check:pack"
+  },
+  "dependencies": { "hyperdht": "6.37.0" },
+  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
+  "keywords": ["hyperdht", "p2p", "feedback", "privacy", "cli", "sqlite"]
+}

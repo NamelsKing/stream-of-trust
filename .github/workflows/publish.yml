@@ -1,0 +1,72 @@
+name: Publish npm
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'NamelsKing/stream-of-trust' && github.actor == 'NamelsKing' && github.triggering_actor == 'NamelsKing' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify owner and exact main source before running package code
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          node .github/scripts/verify-release.mjs
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: npm test
+      - run: npm run test:network
+      - run: npm audit --omit=dev --audit-level=low
+      - run: npm run check:pack
+      - name: Pack verified release without lifecycle scripts
+        run: |
+          mkdir release
+          npm pack --ignore-scripts --pack-destination release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: release/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: verify
+    if: github.repository == 'NamelsKing/stream-of-trust' && github.actor == 'NamelsKing' && github.triggering_actor == 'NamelsKing' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: npm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+          path: release
+      - run: npm install --global npm@11.20.0 --ignore-scripts
+      - name: Recheck current main immediately before publishing
+        shell: bash
+        run: |
+          current_main=$(git ls-remote --exit-code https://github.com/NamelsKing/stream-of-trust.git refs/heads/main | cut -f1)
+          test "$current_main" = "$GITHUB_SHA"
+      - name: Publish reviewed tarball with OIDC
+        run: npm publish ./release/*.tgz --access public --provenance --ignore-scripts
