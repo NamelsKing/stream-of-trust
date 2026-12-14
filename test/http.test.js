@@ -110,3 +110,22 @@ test('live catch-up pages cover every missed message in sequence and reject ambi
     for (const query of ['?before=0', '?after=1&after=2', '?before=10&after=1', '?after=-1', '?after=9007199254740992']) assert.equal((await fetch(base + '/api/messages' + query, { headers })).status, 400)
   } finally { await inbox.close(); store.close() }
 })
+
+
+test('local routing metadata exposes only the public key and port, with existing origin and inbox protections', async () => {
+  const store = new InboxStore(':memory:', config())
+  store.accept('Private fixture message')
+  const token = 'e'.repeat(64), recipient = { publicKey: 'a'.repeat(64), dhtPort: 51273 }
+  const inbox = await startHttp(store, { port: 0, token, recipient })
+  const base = new URL(inbox.url).origin
+  try {
+    const response = await fetch(base + '/recipient.json')
+    assert.deepEqual(await response.json(), { v: 1, ...recipient })
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.equal((await fetch(base + '/api/messages')).status, 401)
+    assert.equal((await fetch(base + '/recipient.json', { headers: { Origin: 'https://other.invalid' } })).status, 403)
+    assert.equal((await fetch(base + '/recipient.json', { headers: { 'Sec-Fetch-Site': 'cross-site' } })).status, 403)
+    assert.equal((await fetch(base + '/recipient.json', { method: 'POST' })).status, 405)
+    assert.equal((await fetch(base + '/recipient.json?extra=1')).status, 404)
+  } finally { await inbox.close(); store.close() }
+})

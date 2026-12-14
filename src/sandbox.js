@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:net'
+import { createSocket } from 'node:dgram'
 import { config } from './config.js'
 import { stateDirectory } from './state.js'
 
@@ -42,6 +43,13 @@ async function freePort() {
   await new Promise(resolve => server.close(resolve))
   return port
 }
+async function checkUdpPort(port) {
+  const socket = createSocket({ type: 'udp4', reuseAddr: false })
+  try {
+    await new Promise((resolve, reject) => { socket.once('error', reject); socket.bind({ address: '0.0.0.0', port, exclusive: true }, resolve) })
+  } catch { throw new Error(`UDP port ${port} is unavailable. Choose a free --dht-port; another P2P app may be using it.`) }
+  finally { try { await new Promise(resolve => socket.close(resolve)) } catch {} }
+}
 export function sandboxArgs({ name, image, dir, settings, uid, gid }) {
   if (!Number.isSafeInteger(uid) || uid < 1 || !Number.isSafeInteger(gid) || gid < 0) throw new Error('Run the sandbox from an ordinary, non-root OS account.')
   if (/[\r\n,]/.test(dir)) throw new Error('The sandbox data path cannot contain commas or newlines.')
@@ -53,6 +61,8 @@ export async function startSandbox({ dataDir, settings = {}, signal, onStatus = 
   if (options.httpPort === 0) options.httpPort = await freePort()
   const uid = process.getuid?.(), gid = process.getgid?.()
   if (!uid) throw new Error('The sandbox requires macOS or Linux and an ordinary, non-root OS account.')
+  await checkUdpPort(options.dhtPort)
+  signal?.throwIfAborted()
   const dir = stateDirectory(dataDir)
   // Never mount a broad, pre-existing directory containing unrelated host files.
   const entries = await readdir(dir)

@@ -44,7 +44,7 @@ An existing data directory must be owned by you and have permissions `0700`. Its
 - **Daily allowance:** 100 accepted submissions per UTC calendar day.
 - **Admission attempts:** 10,000 per hour, across the entire inbox.
 - **Short bursts:** at most 20 admission checks per second before storage work; rejected bursts do not consume disk counter writes.
-- **Sandbox UDP port:** 49737 (use `--dht-port` to change it).
+- **Sandbox UDP port:** 49737 (use `--dht-port` to change it). Startup rejects a port already occupied by another local app; choose a free port, especially when Keet or other P2P apps are running.
 - **Concurrent/pending connections:** 16; message deadline: 10 seconds.
 - **Message size:** 16 KiB UTF-8 text.
 - **Storage:** 10,000 messages and a 256 MiB SQLite main-file cap.

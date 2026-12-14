@@ -182,9 +182,11 @@ window.addEventListener('hashchange', () => { if (new URLSearchParams(location.h
 if (!token) privateLinkRequired('Open the full private inbox link printed by the server, including #token=… . The plain localhost address cannot unlock the inbox.');
 else { void load('initial'); connect(); }`
 
-export async function startHttp(store, { port = 8787, host = '127.0.0.1', token = randomBytes(32).toString('hex') } = {}) {
+export async function startHttp(store, { port = 8787, host = '127.0.0.1', token = randomBytes(32).toString('hex'), recipient = null } = {}) {
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error('Invalid inbox token.')
   if (!['127.0.0.1', '0.0.0.0'].includes(host)) throw new Error('Invalid inbox bind address.')
+  if (recipient && (!/^[a-f0-9]{64}$/.test(recipient.publicKey) || !Number.isSafeInteger(recipient.dhtPort) || recipient.dhtPort < 1024 || recipient.dhtPort > 65535)) throw new Error('Invalid local recipient metadata.')
+  const recipientJson = recipient ? JSON.stringify({ v: 1, publicKey: recipient.publicKey, dhtPort: recipient.dhtPort }) : null
   let requests = 0, windowStart = Date.now(), closing = false, closePromise
   const ws = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 128, maxFragments: 8, maxBufferedChunks: 16, handleProtocols: () => 'sot.v1' })
   const expectedHost = () => `127.0.0.1:${server.address().port}`
@@ -221,6 +223,7 @@ export async function startHttp(store, { port = 8787, host = '127.0.0.1', token 
     }
     if (url.pathname === '/theme.js' && !url.search) return send(200, themeJs, 'text/javascript; charset=utf-8')
     if (url.pathname === '/app.js' && !url.search) return send(200, js, 'text/javascript; charset=utf-8')
+    if (url.pathname === '/recipient.json' && !url.search && recipientJson) return send(200, recipientJson, 'application/json; charset=utf-8')
     if (url.pathname !== '/api/messages') return send(404, 'Not found.')
     if (!authenticated(request.headers.authorization, `Bearer ${token}`)) return send(401, 'Unauthorized.')
     const keys = [...url.searchParams.keys()]

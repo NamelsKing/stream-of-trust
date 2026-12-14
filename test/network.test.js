@@ -32,7 +32,7 @@ test('real encrypted HyperDHT submission, malformed requests, concurrency and re
       } finally { socket.destroy(); await node.destroy({ force: true }) }
     }
     assert.equal((await raw({ v: 1, image: 'anything' })).code, 'invalid_message')
-    const results = await Promise.all(['one', 'two', 'three'].map(text => sendMessage(key, text, { dhtOptions, timeoutMs: 10000 })))
+    const results = await Promise.all(['one', 'two', 'three'].map(text => sendMessage(key, text, { dhtOptions, timeoutMs: 10000, localInboxPort: 0 })))
     assert.equal(results.filter(result => result.ok).length, 2)
     assert.equal(results.filter(result => result.code === 'window_limit').length, 1)
     assert.equal(senderKeys.size, 4)
@@ -41,7 +41,7 @@ test('real encrypted HyperDHT submission, malformed requests, concurrency and re
     await server.close()
     server = await startServer({ dataDir: dir, settings, dhtOptions })
     assert.equal(server.publicKey, key)
-    assert.equal((await sendMessage(key, 'restart', { dhtOptions })).code, 'window_limit')
+    assert.equal((await sendMessage(key, 'restart', { dhtOptions, localInboxPort: 0 })).code, 'window_limit')
     const partial = join(dir, 'cancelled-startup')
     const controller = new AbortController()
     const startup = startServer({ dataDir: partial, settings, dhtOptions, signal: controller.signal })

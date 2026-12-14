@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.7
+
+- Route same-computer feedback through authenticated loopback HyperDHT instead of depending on public NAT hairpinning. Local discovery exposes only the public key and UDP port; inbox messages still require the private token.
+- Reject occupied host UDP ports before container startup, pin the container DHT bind to its published port, and test actual host-to-container P2P delivery.
+
 ## 0.2.6
 
 - Replace the random send-confirmation phrase with a simple **Send? [y/N]** prompt. **y** or **Y** sends; **n**, Enter or Ctrl+C cancels. No new dependencies.

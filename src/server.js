@@ -101,7 +101,7 @@ export async function startServer({ dataDir, settings = {}, dhtOptions = {}, now
     }
     await listener.listen(keys)
     signal?.throwIfAborted()
-    http = await startHttp(store, { port: options.httpPort, host: httpHost })
+    http = await startHttp(store, { port: options.httpPort, host: httpHost, recipient: { publicKey: keys.publicKey.toString('hex'), dhtPort: node.localAddress().port } })
     if (closing || signal?.aborted) {
       await http.close()
       signal?.throwIfAborted()

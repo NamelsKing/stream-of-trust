@@ -1,12 +1,12 @@
 {
   "name": "stream-of-trust",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "stream-of-trust",
-      "version": "0.2.6",
+      "version": "0.2.7",
       "license": "MIT",
       "dependencies": {
         "hyperdht": "6.37.0",

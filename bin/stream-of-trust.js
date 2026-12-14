@@ -22,6 +22,7 @@ Usage:
   stream-of-trust send --server PUBLIC_KEY [--stdin]
 
 send opens a multiline prompt on a terminal. Finish with Ctrl+D; Ctrl+C cancels.
+--local-inbox-port NUMBER selects the local inbox HTTP port (default: 8787; 0 disables local discovery).
 --stdin reads one UTF-8 message from standard input. No attachments or files are accepted.
 The server key is always supplied by you; no recipient is baked into this package.
 
@@ -47,7 +48,7 @@ and timing can identify you. This is not a guarantee of absolute anonymity.
 `
 
 const mappings = Object.fromEntries(Object.keys(DEFAULTS).map(key => [key.replace(/[A-Z]/g, c => '-' + c.toLowerCase()), key]))
-const options = Object.fromEntries(['server', 'name', 'data-dir', 'config', ...Object.keys(mappings)].map(key => [key, { type: 'string' }]))
+const options = Object.fromEntries(['server', 'name', 'data-dir', 'config', 'local-inbox-port', ...Object.keys(mappings)].map(key => [key, { type: 'string' }]))
 options.help = { type: 'boolean', short: 'h' }
 options.stdin = { type: 'boolean' }
 options.version = { type: 'boolean' }
@@ -61,8 +62,9 @@ function parse() {
   let action = positionals.join(' ')
   if (command === 'client' && ['add server', 'add-server'].includes(action)) action = 'add-server'
   if (!['client', 'server', 'send', 'public-key'].includes(command) || (command !== 'client' && action) || (command === 'client' && !['', 'add-server', 'list-servers', 'remove-server'].includes(action))) throw new Error('Choose client, server, send or public-key. Use --help for usage.')
-  const allowed = command === 'client' ? ['data-dir', ...(action === 'add-server' ? ['name', 'server'] : action === 'remove-server' ? ['name'] : [])] : command === 'send' ? ['server', 'stdin'] : command === 'public-key' ? ['data-dir'] : ['data-dir', 'config', ...Object.keys(mappings)]
+  const allowed = command === 'client' ? ['data-dir', ...(!action ? ['local-inbox-port'] : []), ...(action === 'add-server' ? ['name', 'server'] : action === 'remove-server' ? ['name'] : [])] : command === 'send' ? ['server', 'stdin', 'local-inbox-port'] : command === 'public-key' ? ['data-dir'] : ['data-dir', 'config', ...Object.keys(mappings)]
   if (Object.keys(values).some(key => !allowed.includes(key))) throw new Error('An option does not apply to this command.')
+  if (values['local-inbox-port'] !== undefined && (!/^(0|[1-9][0-9]*)$/.test(values['local-inbox-port']) || Number(values['local-inbox-port']) > 65535)) throw new Error('Invalid --local-inbox-port.')
   return { command, action, values }
 }
 
@@ -113,7 +115,7 @@ async function client(values, action) {
     if (!/^[1-9][0-9]{0,2}$/.test(choice) || !servers[Number(choice) - 1]) { console.log('Choose a listed number, a, or q.'); continue }
     const selected = servers[Number(choice) - 1]
     console.log(`\nTo: ${selected.name}`)
-    try { await send({ server: selected.publicKey }) } catch (error) { console.error(error.message) }
+    try { await send({ server: selected.publicKey, 'local-inbox-port': values['local-inbox-port'] }) } catch (error) { console.error(error.message) }
   }
 }
 
@@ -187,7 +189,7 @@ async function send(values) {
       if (answer?.trim().toLowerCase() !== 'y') throw new Error('Cancelled. Nothing was sent.')
     }
     console.log('Sending one message…')
-    const result = await sendMessage(values.server, text)
+    const result = await sendMessage(values.server, text, values['local-inbox-port'] === undefined ? {} : { localInboxPort: Number(values['local-inbox-port']) })
     if (result.ok) console.log(`Accepted at ${new Date(result.receivedAt).toISOString()}.`)
     else {
       const explanations = {

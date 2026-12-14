@@ -47,9 +47,15 @@ Save this as `leave-feedback.sh`, replacing the placeholder with your own **publ
 ```sh
 #!/bin/sh
 set -eu
-exec npx --yes stream-of-trust@0.2.6 send --server 'YOUR_64_CHARACTER_SERVER_PUBLIC_KEY'
+exec npx --yes stream-of-trust@0.2.7 send --server 'YOUR_64_CHARACTER_SERVER_PUBLIC_KEY'
 ```
 
 Run with `sh leave-feedback.sh`. It downloads the pinned client version and opens the prompt. Node.js/npm must already be installed. Anyone with the key can attempt to send; distributing it internally does not enforce employee-only membership.
 
 [All guides](README.md) · [Quick start](../README.md)
+
+### Sending from the inbox computer
+
+The client checks `127.0.0.1:8787/recipient.json` for public routing metadata. If the public key matches your selected recipient, it connects directly over loopback HyperDHT and still authenticates that key before sending. This avoids VPN/router hairpin restrictions without sharing LAN address hints. Otherwise it uses the public DHT as usual. The metadata contains no messages, private keys or browser tokens.
+
+For a custom local inbox HTTP port, use `stream-of-trust client --local-inbox-port 8790` (also supported by `send`). `--local-inbox-port 0` disables this discovery.

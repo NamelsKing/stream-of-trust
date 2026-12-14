@@ -11,7 +11,7 @@ const cli = (...args) => spawnSync(process.execPath, ['bin/stream-of-trust.js', 
 test('CLI validates usage before network or state access', () => {
   assert.equal(cli('--help').status, 0)
   assert.match(cli('--help').stdout, /10000/)
-  for (const args of [['send'], ['send', '--server', 'nope'], ['server', '--daily-limit', '0'], ['send', '--server', 'a'.repeat(64), '--config', 'bad'], ['server', '--image', 'bad']]) assert.equal(cli(...args).status, 1)
+  for (const args of [['send'], ['send', '--server', 'nope'], ['server', '--daily-limit', '0'], ['send', '--server', 'a'.repeat(64), '--config', 'bad'], ['server', '--image', 'bad'], ['client', '--local-inbox-port', 'bad'], ['send', '--server', 'a'.repeat(64), '--local-inbox-port', '65536']]) assert.equal(cli(...args).status, 1)
 })
 
 
