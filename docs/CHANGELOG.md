@@ -1,5 +1,9 @@
 # Changes
 
+## 0.2.4
+
+- Add a small rainbow-and-smiling-cloud favicon for the local inbox. No new dependencies.
+
 ## 0.2.3
 
 - Keep the README to quick-start essentials and link the detailed guides under docs/.

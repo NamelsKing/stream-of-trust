@@ -4,6 +4,21 @@ import { WebSocketServer, WebSocket } from 'ws'
 
 export const INBOX_PAGE_SIZE = 20
 
+const favicon = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<title>Stream of Trust</title>
+<rect width="64" height="64" rx="14" fill="#151b26"/>
+<g fill="none" stroke-width="3.5" stroke-linecap="round">
+<path d="M8 36a24 24 0 0 1 48 0" stroke="#ff9daa"/>
+<path d="M12 36a20 20 0 0 1 40 0" stroke="#ffc77d"/>
+<path d="M16 36a16 16 0 0 1 32 0" stroke="#9fdcb7"/>
+<path d="M20 36a12 12 0 0 1 24 0" stroke="#a7c7fb"/>
+<path d="M24 36a8 8 0 0 1 16 0" stroke="#c6acf0"/>
+</g>
+<g fill="#e9edf5"><rect x="12" y="34" width="42" height="17" rx="8.5"/><circle cx="27" cy="33" r="11"/><circle cx="41" cy="36" r="10"/></g>
+<g fill="#45445f"><circle cx="27" cy="39" r="1.5"/><circle cx="40" cy="39" r="1.5"/></g>
+<path d="M30 43q4 4 8 0" fill="none" stroke="#45445f" stroke-width="2" stroke-linecap="round"/>
+</svg>`
+
 const themeJs = `(() => {
  let theme = 'dark';
  try { const saved = localStorage.getItem('stream-of-trust-theme'); if (saved === 'light' || saved === 'dark') theme = saved; } catch {}
@@ -13,6 +28,7 @@ const themeJs = `(() => {
 const html = `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stream of Trust · Inbox</title>
+<link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg">
 <script src="/theme.js"></script>
 <style>
 :root{color-scheme:dark;--page:#0d1017;--text:#e9edf5;--muted:#aab4c6;--subtle:#98a6bb;--panel:#151b26;--heading:#111722;--border:#2b3547;--line:#263043;--hover:#222c3c;--focus:#b3a1ff;--sky-start:#172333;--sky-mid:#251e32;--sky-end:#2c221f;--sky-text:#c3b4dc;--sky-strong:#d2c3e8;--cloud:#b9c5db;--cloud-face:#45445f;--letter:#332b3e;--letter-border:#9b88aa;--arrival:#3b321d;--rainbow-opacity:.22;font:16px system-ui;color:var(--text);background:var(--page)}:root[data-theme="light"]{color-scheme:light;--page:#f7f7fc;--text:#242737;--muted:#626579;--subtle:#686d80;--panel:#fff;--heading:#fcfcfe;--border:#dfe1ed;--line:#e6e8f0;--hover:#eeeff9;--focus:#7762bd;--sky-start:#edf5ff;--sky-mid:#f7effc;--sky-end:#fff5ec;--sky-text:#746781;--sky-strong:#665976;--cloud:#fff;--cloud-face:#766d95;--letter:#fff8e9;--letter-border:#a88eae;--arrival:#fff0ce;--rainbow-opacity:.5;}*{box-sizing:border-box}body{max-width:1120px;margin:64px auto;padding:0 28px}body:before{content:'';position:fixed;inset:0 0 auto;height:5px;background:linear-gradient(90deg,#ff9daa,#ffc77d,#ede58f,#9fdcb7,#a7c7fb,#c6acf0)}.header-actions{display:flex;align-items:center;gap:10px}.theme-toggle{white-space:nowrap}button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}header{display:flex;justify-content:space-between;align-items:center;gap:20px}.eyebrow{font-size:12px;letter-spacing:.13em;text-transform:uppercase;font-weight:650;color:var(--subtle);margin:0 0 12px}h1{font-size:34px;letter-spacing:-.04em;margin:0}.subtitle{color:var(--muted);line-height:1.6;margin:14px 0 30px}.badge{display:inline-flex;align-items:center;gap:8px;font-size:13px;border:1px solid var(--border);border-radius:20px;padding:8px 12px;background:var(--panel);white-space:nowrap}.dot{width:7px;height:7px;border-radius:50%;background:#a2a4b4}.live .dot{background:#42a780}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:0 0 12px}#status{font-size:14px;color:var(--muted);margin:0}button{font:inherit;font-size:14px;cursor:pointer;padding:9px 16px;border:1px solid var(--border);border-radius:9px;background:var(--panel);color:inherit}button:hover{background:var(--hover)}button:disabled{opacity:.5;cursor:wait}.table-wrap{border:1px solid var(--border);border-radius:14px;background:var(--panel);overflow:hidden;box-shadow:0 6px 25px #31336104}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{text-align:left;vertical-align:top;padding:22px 24px;border-bottom:1px solid var(--line)}th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--subtle);background:var(--heading)}th:first-child{width:220px}td:first-child{font-size:13px;color:var(--muted);line-height:1.7}td:last-child{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;font-size:15px}tr:last-child td{border-bottom:0}#empty{text-align:center;padding:58px 24px;color:var(--muted)}#older{margin:18px 0}footer{margin:26px 0;color:var(--subtle);font-size:12px;line-height:1.7}@media(max-width:600px){body{margin:32px auto;padding:0 14px}h1{font-size:27px}th:first-child{width:115px}td,th{padding:16px 12px}header{align-items:flex-start}.header-actions{flex-direction:column;align-items:flex-end;gap:8px}.badge{font-size:12px;padding:7px 9px}}
@@ -162,7 +178,7 @@ export async function startHttp(store, { port = 8787, host = '127.0.0.1', token 
   }
   const server = createServer({ maxHeaderSize: 8192, requestTimeout: 5000, headersTimeout: 5000, keepAliveTimeout: 1000 }, (request, response) => {
     const headers = {
-      'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' ws://${expectedHost()}; img-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
+      'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self' ws://${expectedHost()}; img-src http://${expectedHost()}/favicon.svg; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
       'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin',
       'Cross-Origin-Opener-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
@@ -175,6 +191,10 @@ export async function startHttp(store, { port = 8787, host = '127.0.0.1', token 
     let url
     try { url = new URL(request.url, `http://${expectedHost()}`) } catch { return send(400, 'Bad request.') }
     if (url.pathname === '/' && !url.search) return send(200, html, 'text/html; charset=utf-8')
+    if (url.pathname === '/favicon.svg' && !url.search) {
+      response.writeHead(200, { ...headers, 'Content-Type': 'image/svg+xml; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; script-src 'none'; sandbox" })
+      return response.end(favicon)
+    }
     if (url.pathname === '/theme.js' && !url.search) return send(200, themeJs, 'text/javascript; charset=utf-8')
     if (url.pathname === '/app.js' && !url.search) return send(200, js, 'text/javascript; charset=utf-8')
     if (url.pathname !== '/api/messages') return send(404, 'Not found.')
