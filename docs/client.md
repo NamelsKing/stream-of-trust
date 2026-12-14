@@ -15,7 +15,7 @@ stream-of-trust
 # Equivalent: stream-of-trust client
 ```
 
-Choose a numbered recipient, or **a** to add another server. The CLI shows the full public key before composing. Type or paste a multiline message, then press **Ctrl+D on an empty line** to review it. Type the fresh confirmation phrase printed by the CLI to send. **Ctrl+C** cancels the draft. After delivery or cancellation, you return to the picker; **q** exits.
+Choose a numbered recipient, or **a** to add another server. The CLI shows the full public key before composing. Type or paste a multiline message, then press **Ctrl+D on an empty line** to review it. At **Send? [y/N]**, type **y** (case insensitive) and press Enter to send. **n**, Enter without an answer, or any other answer cancels. **Ctrl+C** cancels the draft. After delivery or cancellation, you return to the picker; **q** exits.
 
 Named servers are stored privately in `~/.config/stream-of-trust/servers.json` (or the client’s `--data-dir`). Only recipient names and public keys are saved: drafts, message history and client identities are not. Names cannot silently replace a saved key. To manage them:
 
@@ -47,7 +47,7 @@ Save this as `leave-feedback.sh`, replacing the placeholder with your own **publ
 ```sh
 #!/bin/sh
 set -eu
-exec npx --yes stream-of-trust@0.2.5 send --server 'YOUR_64_CHARACTER_SERVER_PUBLIC_KEY'
+exec npx --yes stream-of-trust@0.2.6 send --server 'YOUR_64_CHARACTER_SERVER_PUBLIC_KEY'
 ```
 
 Run with `sh leave-feedback.sh`. It downloads the pinned client version and opens the prompt. Node.js/npm must already be installed. Anyone with the key can attempt to send; distributing it internally does not enforce employee-only membership.

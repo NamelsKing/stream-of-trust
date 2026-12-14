@@ -1,5 +1,9 @@
 # Changes
 
+## 0.2.6
+
+- Replace the random send-confirmation phrase with a simple **Send? [y/N]** prompt. **y** or **Y** sends; **n**, Enter or Ctrl+C cancels. No new dependencies.
+
 ## 0.2.5
 
 - Show a clear private-link-required state for missing, malformed or expired browser tokens; stop unauthorized retry loops and socket attempts.

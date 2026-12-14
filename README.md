@@ -24,7 +24,7 @@ stream-of-trust client add server
 stream-of-trust client
 ```
 
-Save the recipient’s name and public key, then pick it from the menu. Type or paste feedback; **Ctrl+D** reviews it, the displayed confirmation phrase sends it, and **Ctrl+C** cancels. No attachments.
+Save the recipient’s name and public key, then pick it from the menu. Type or paste feedback; **Ctrl+D** reviews it, **y** sends it, and **Ctrl+C** cancels. No attachments.
 
 **Privacy:** the recipient can see your IP. A trusted full-tunnel VPN can hide it, but wording and timing can still identify you. Account-free does not mean untraceable.
 

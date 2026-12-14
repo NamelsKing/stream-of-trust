@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util'
-import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { startSandbox as startServer } from '../src/sandbox.js'
@@ -184,14 +183,8 @@ async function send(values) {
     validateText(text, 65536)
     if (!values.stdin) {
       console.log('\nReview your message before sending:\n' + text + '\n')
-      const challenge = 'SEND ' + randomBytes(4).toString('hex')
-      const confirm = createInterface({ input: process.stdin, output: process.stdout, terminal: true })
-      const approved = await new Promise(resolve => {
-        confirm.once('SIGINT', () => { confirm.close(); resolve(false) })
-        confirm.once('close', () => resolve(false))
-        confirm.question(`Type ${challenge} to send (anything else cancels): `, answer => { resolve(answer === challenge); confirm.close() })
-      })
-      if (!approved) throw new Error('Cancelled. Nothing was sent.')
+      const answer = await question('Send? [y/N] ')
+      if (answer?.trim().toLowerCase() !== 'y') throw new Error('Cancelled. Nothing was sent.')
     }
     console.log('Sending one message…')
     const result = await sendMessage(values.server, text)
