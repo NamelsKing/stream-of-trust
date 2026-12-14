@@ -1,5 +1,10 @@
 # Changes
 
+## 0.2.5
+
+- Show a clear private-link-required state for missing, malformed or expired browser tokens; stop unauthorized retry loops and socket attempts.
+- Preserve tab session authentication across reloads, handle unavailable session storage, and recover when a new full private link opens in the existing tab.
+
 ## 0.2.4
 
 - Add a small rainbow-and-smiling-cloud favicon for the local inbox. No new dependencies.

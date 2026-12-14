@@ -59,9 +59,6 @@ themeToggle.addEventListener('click', () => {
  try { localStorage.setItem('stream-of-trust-theme', theme); } catch {}
  themeButton();
 });
-const incoming = new URLSearchParams(location.hash.slice(1)).get('token');
-if (incoming) { sessionStorage.setItem('inbox-token', incoming); history.replaceState(null, '', '/'); }
-const token = sessionStorage.getItem('inbox-token');
 const tbody = document.getElementById('messages');
 const status = document.getElementById('status');
 const older = document.getElementById('older');
@@ -74,7 +71,30 @@ const letter = document.getElementById('cloud-letter');
 const skyCaption = document.getElementById('sky-caption');
 const rendered = new Map();
 let before = null, newest = 0, busy = false, pending = false, initialized = false, hasOlder = false, historyExpanded = false;
-let socket, retry, fetchRetry, delay = 500, stopped = false;
+let socket, retry, fetchRetry, delay = 500, stopped = false, authRequired = false;
+const tokenFormat = /^[a-f0-9]{64}$/;
+const incomingParams = new URLSearchParams(location.hash.slice(1));
+let token = null;
+if (incomingParams.has('token')) {
+ const incoming = incomingParams.get('token');
+ history.replaceState(null, '', '/');
+ if (incomingParams.getAll('token').length === 1 && tokenFormat.test(incoming)) {
+  token = incoming;
+  try { sessionStorage.setItem('inbox-token', token); } catch {}
+ } else { try { sessionStorage.removeItem('inbox-token'); } catch {} }
+} else {
+ try { const saved = sessionStorage.getItem('inbox-token'); if (tokenFormat.test(saved)) token = saved; else if (saved) sessionStorage.removeItem('inbox-token'); } catch {}
+}
+function privateLinkRequired(message) {
+ authRequired = true; pending = false;
+ clearTimeout(retry); clearTimeout(fetchRetry);
+ const previous = socket; socket = null; previous?.close();
+ connection.classList.remove('live'); connectionLabel.textContent = 'Private link required';
+ status.textContent = message;
+ skyCaption.textContent = 'This cloud needs your private link.';
+ refresh.disabled = older.disabled = true;
+ try { if (sessionStorage.getItem('inbox-token') === token) sessionStorage.removeItem('inbox-token'); } catch {}
+}
 function animate(element, frames, options) {
  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || typeof element.animate !== 'function') return;
  for (const active of element.getAnimations()) active.cancel();
@@ -103,6 +123,7 @@ function row(message, prepend) {
  return tr;
 }
 async function load(mode) {
+ if (stopped || authRequired) return;
  if (busy) { if (mode === 'live') pending = true; return; }
  if (mode === 'live' && !initialized) { pending = true; return; }
  busy = true; refresh.disabled = older.disabled = true;
@@ -112,6 +133,7 @@ async function load(mode) {
   do {
    const query = mode === 'live' ? '?after=' + newest : mode === 'older' && before ? '?before=' + before : '';
    const response = await fetch('/api/messages' + query, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', credentials: 'omit' });
+   if (response.status === 401) { privateLinkRequired('This private link is missing or expired. Open the full current inbox link printed by the server, including #token=… .'); return; }
    if (!response.ok) throw new Error();
    const messages = await response.json();
    if (mode === 'initial') { tbody.replaceChildren(); rendered.clear(); newest = 0; before = null; historyExpanded = false; }
@@ -135,11 +157,11 @@ async function load(mode) {
   older.hidden = !hasOlder;
   empty.hidden = rendered.size !== 0;
   status.textContent = rendered.size ? rendered.size + ' messages shown · newest first' : 'Your inbox is ready.';
- } catch { skyCaption.textContent = 'A little cloudy. Try syncing again.'; status.textContent = 'Could not load inbox. Reopen the private URL printed by the server, or check that it is still running.'; if (!stopped) fetchRetry = setTimeout(() => load(initialized ? 'live' : 'initial'), 3000); }
- finally { busy = false; refresh.disabled = older.disabled = false; if (pending && initialized) { pending = false; void load('live'); } }
+ } catch { skyCaption.textContent = 'A little cloudy. Try syncing again.'; status.textContent = 'Could not load inbox. Reopen the private URL printed by the server, or check that it is still running.'; if (!stopped && !authRequired) fetchRetry = setTimeout(() => load(initialized ? 'live' : 'initial'), 3000); }
+ finally { busy = false; refresh.disabled = older.disabled = authRequired; if (pending && initialized && !stopped && !authRequired) { pending = false; void load('live'); } }
 }
 function connect() {
- if (stopped || !token) return;
+ if (stopped || authRequired || !token) return;
  clearTimeout(retry);
  const current = new WebSocket('ws://' + location.host + '/events', ['sot.v1', 'sot-auth.' + token]);
  socket = current;
@@ -148,15 +170,17 @@ function connect() {
  current.addEventListener('close', () => {
   if (socket !== current) return;
   connection.classList.remove('live'); connectionLabel.textContent = stopped ? 'Paused' : 'Reconnecting…';
-  if (!stopped) { retry = setTimeout(connect, delay); delay = Math.min(delay * 2, 30000); }
+  if (!stopped && !authRequired) { retry = setTimeout(connect, delay); delay = Math.min(delay * 2, 30000); }
  });
  current.addEventListener('error', () => current.close());
 }
-refresh.addEventListener('click', () => { skyCaption.textContent = 'Looking for a little silver lining…'; cloudPuff(); void load(initialized ? 'live' : 'initial'); });
+refresh.addEventListener('click', () => { if (authRequired) return; skyCaption.textContent = 'Looking for a little silver lining…'; cloudPuff(); void load(initialized ? 'live' : 'initial'); });
 older.addEventListener('click', () => load('older'));
 window.addEventListener('pagehide', () => { stopped = true; clearTimeout(retry); clearTimeout(fetchRetry); const previous = socket; socket = null; previous?.close(); });
 window.addEventListener('pageshow', event => { if (event.persisted) { stopped = false; void load(initialized ? 'live' : 'initial'); connect(); } });
-void load('initial'); connect();`
+window.addEventListener('hashchange', () => { if (new URLSearchParams(location.hash.slice(1)).has('token')) location.reload(); });
+if (!token) privateLinkRequired('Open the full private inbox link printed by the server, including #token=… . The plain localhost address cannot unlock the inbox.');
+else { void load('initial'); connect(); }`
 
 export async function startHttp(store, { port = 8787, host = '127.0.0.1', token = randomBytes(32).toString('hex') } = {}) {
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error('Invalid inbox token.')

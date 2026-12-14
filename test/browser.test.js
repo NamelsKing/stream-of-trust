@@ -8,9 +8,12 @@ const source = readFileSync(new URL('../src/http.js', import.meta.url), 'utf8')
 const holder = { INBOX_PAGE_SIZE }
 vm.runInNewContext(source.slice(source.indexOf('const js = '), source.indexOf('\n\nexport async function startHttp')).replace('const js = ', 'globalThis.script = '), holder)
 const tick = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)) }
-function browser(responses) {
+function browser(responses, { hash = '#token=' + 'a'.repeat(64), savedToken = null, storageBlocked = false } = {}) {
   const elements = new Map(), events = {}, sockets = [], timers = new Map(), requests = []
-  let sequence = 0
+  let sequence = 0, reloads = 0
+  const storage = new Map(savedToken === null ? [] : [['inbox-token', savedToken]])
+  const authorizations = []
+  const location = { hash, host: '127.0.0.1:8787', reload() { reloads++ } }
   class Element {
     constructor() { this.children = []; this.listeners = {}; this.textContent = ''; this.classList = { add() {}, remove() {} } }
     append(...children) { children.forEach(child => { child.parent = this }); this.children.push(...children) }
@@ -28,14 +31,15 @@ function browser(responses) {
   }
   vm.runInNewContext(holder.script, {
     URLSearchParams, Set, Math, Date, JSON,
-    location: { hash: '#token=' + 'a'.repeat(64), host: '127.0.0.1:8787' },
-    history: { replaceState() {} }, sessionStorage: { setItem() {}, getItem: () => 'a'.repeat(64) },
+    location,
+    history: { replaceState() { location.hash = '' } },
+    sessionStorage: { setItem(key, value) { if (storageBlocked) throw new Error('Storage unavailable'); storage.set(key, value) }, getItem(key) { if (storageBlocked) throw new Error('Storage unavailable'); return storage.get(key) ?? null }, removeItem(key) { if (storageBlocked) throw new Error('Storage unavailable'); storage.delete(key) } },
     document: { documentElement: { dataset: { theme: 'dark' } }, getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id) }, createElement: () => new Element() },
     window: { addEventListener(name, fn) { events[name] = fn } }, WebSocket: Socket,
     setTimeout(fn, delay) { const id = ++sequence; timers.set(id, { fn, delay }); return id }, clearTimeout(id) { timers.delete(id) },
-    fetch: async url => { requests.push(url); const next = responses.shift(); if (next instanceof Error) throw next; return { ok: true, json: async () => next ?? [] } }
+    fetch: async (url, options) => { requests.push(url); authorizations.push(options.headers.Authorization); const next = responses.shift(); if (next instanceof Error) throw next; const status = next?.httpStatus ?? 200; return { status, ok: status >= 200 && status < 300, json: async () => next?.httpStatus ? next.body ?? [] : next ?? [] } }
   })
-  return { elements, events, sockets, timers, requests }
+  return { elements, events, sockets, timers, requests, storage, location, authorizations, get reloads() { return reloads } }
 }
 test('live browser recovers failed initial and subsequent reads without reloading the page', async () => {
   const b = browser([new Error('temporary'), []])
@@ -94,4 +98,47 @@ test('default inbox stays at 20 newest rows and loading history resumes from the
   assert.equal(rows.length, 41)
   assert.equal(rows[0].children[1].textContent, 'Message 44')
   assert.equal(rows.at(-1).children[1].textContent, 'Message 4')
+})
+
+
+test('missing or malformed private links explain authentication without polling or opening sockets', async () => {
+  for (const hash of ['', '#token=', '#token=bad', '#token=' + 'a'.repeat(64) + '&token=' + 'b'.repeat(64)]) {
+    const b = browser([], { hash }); await tick()
+    assert.equal(b.requests.length, 0); assert.equal(b.sockets.length, 0); assert.equal(b.timers.size, 0)
+    assert.equal(b.elements.get('connection-label').textContent, 'Private link required')
+    assert.match(b.elements.get('status').textContent, /full private inbox link/)
+    assert.equal(b.elements.get('refresh').disabled, true)
+    b.elements.get('refresh').listeners.click(); await tick()
+    assert.equal(b.requests.length, 0)
+  }
+})
+test('private token survives a page reload within the tab session and does not stay in the address bar', async () => {
+  const first = browser([[]]); await tick()
+  assert.equal(first.location.hash, '')
+  assert.equal(first.storage.get('inbox-token'), 'a'.repeat(64))
+  const reloaded = browser([[]], { hash: '', savedToken: first.storage.get('inbox-token') }); await tick()
+  assert.equal(reloaded.authorizations[0], 'Bearer ' + 'a'.repeat(64))
+  assert.equal(reloaded.sockets.length, 1)
+})
+test('unauthorized reads stop retries, clear the stale token and retain the correct status after late socket events', async () => {
+  const b = browser([{ httpStatus: 401 }]); await tick()
+  assert.equal(b.requests.length, 1); assert.equal(b.timers.size, 0)
+  assert.equal(b.storage.has('inbox-token'), false)
+  assert.equal(b.elements.get('connection-label').textContent, 'Private link required')
+  assert.equal(b.elements.get('refresh').disabled, true)
+  assert.equal(b.sockets.length, 1); assert.equal(b.sockets[0].closed, 1)
+  b.sockets[0].emit('close'); b.sockets[0].emit('message', { data: '{"type":"ready"}' }); b.events.pageshow({ persisted: true }); await tick()
+  assert.equal(b.requests.length, 1); assert.equal(b.timers.size, 0); assert.equal(b.sockets.length, 1)
+  assert.equal(b.elements.get('connection-label').textContent, 'Private link required')
+})
+test('opening a new full private link in the existing tab reloads to initialize its token', async () => {
+  const b = browser([], { hash: '' }); await tick()
+  b.location.hash = '#token=' + 'b'.repeat(64)
+  b.events.hashchange()
+  assert.equal(b.reloads, 1)
+})
+test('a full link works for the current page when browser session storage is unavailable', async () => {
+  const b = browser([[]], { storageBlocked: true }); await tick()
+  assert.equal(b.authorizations[0], 'Bearer ' + 'a'.repeat(64))
+  assert.equal(b.sockets.length, 1)
 })
